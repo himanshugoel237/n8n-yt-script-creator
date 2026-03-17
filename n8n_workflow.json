@@ -1,0 +1,512 @@
+{
+  "name": "Script Creator: Sequential Video Transcript Analyzer",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "Step 1: Exam Category Video Links",
+        "formDescription": "Paste one or more YouTube Shorts links for exam category videos. Separate multiple links with commas.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Exam Video URLs",
+              "fieldType": "textarea",
+              "placeholder": "https://www.youtube.com/shorts/abc123, https://www.youtube.com/shorts/def456",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "form_trigger_exam",
+      "name": "1. Exam Video Links",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "script-creator-form"
+    },
+    {
+      "parameters": {
+        "jsCode": "const { execSync } = require('child_process');\nconst urls = $json['Exam Video URLs'].split(',').map(u => u.trim()).filter(u => u.length > 0);\nconst transcripts = [];\nfor (const url of urls) {\n  try {\n    const result = execSync(`/Users/guest1/Documents/Script\\\\ Creator/venv/bin/python \"/Users/guest1/Documents/Script Creator/yt_shorts_extractor.py\" \"${url}\"`).toString();\n    const parsed = JSON.parse(result);\n    if (parsed.transcript) transcripts.push(parsed.transcript);\n  } catch(e) {\n    transcripts.push(`[Error extracting: ${url}]`);\n  }\n}\nreturn [{ json: { exam_transcripts: transcripts.join('\\n---\\n'), exam_url_count: urls.length } }];"
+      },
+      "id": "extract_exam",
+      "name": "2. Extract Exam Transcripts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Step 2: Book Promotion Video Links",
+        "formDescription": "Paste one or more YouTube Shorts links for book-specific promotion videos. Separate multiple links with commas.",
+        "defineForm": "fields",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Book Video URLs",
+              "fieldType": "textarea",
+              "placeholder": "https://www.youtube.com/shorts/abc123, https://www.youtube.com/shorts/def456",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "form_book",
+      "name": "3. Book Video Links",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { execSync } = require('child_process');\nconst urls = $json['Book Video URLs'].split(',').map(u => u.trim()).filter(u => u.length > 0);\nconst transcripts = [];\nfor (const url of urls) {\n  try {\n    const result = execSync(`/Users/guest1/Documents/Script\\\\ Creator/venv/bin/python \"/Users/guest1/Documents/Script Creator/yt_shorts_extractor.py\" \"${url}\"`).toString();\n    const parsed = JSON.parse(result);\n    if (parsed.transcript) transcripts.push(parsed.transcript);\n  } catch(e) {\n    transcripts.push(`[Error extracting: ${url}]`);\n  }\n}\n\nconst exam_transcripts = $('2. Extract Exam Transcripts').first().json.exam_transcripts;\nreturn [{ json: { exam_transcripts, book_transcripts: transcripts.join('\\n---\\n'), book_url_count: urls.length } }];"
+      },
+      "id": "extract_book",
+      "name": "4. Extract Book Transcripts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const exam_transcripts = $json.exam_transcripts;\nconst book_transcripts = $json.book_transcripts;\n\nconst body = {\n  model: 'claude-sonnet-4-20250514',\n  max_tokens: 2048,\n  system: \"You are an expert marketing strategist and educational copywriter. Analyze the provided transcripts and output a comprehensive 'Market Persuasion Profile'. Identify: 1. The most common and effective verbal hooks used in the first 15 seconds. 2. The deepest pain points, fears, and frustrations the students are facing. 3. The exact positioning and angles used to successfully promote exam books. 4. The persuasion techniques used to build trust and urgency. Output this analysis as a structured, bulleted summary.\",\n  messages: [{\n    role: 'user',\n    content: `EXAM CATEGORY TRANSCRIPTS:\\n${exam_transcripts}\\n\\nBOOK PROMOTION TRANSCRIPTS:\\n${book_transcripts}`\n  }]\n};\n\nreturn [{ json: { requestBody: JSON.stringify(body), exam_transcripts, book_transcripts } }];"
+      },
+      "id": "prep_market",
+      "name": "5a. Prep Market Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestBody }}",
+        "options": {}
+      },
+      "id": "claude_market",
+      "name": "5b. Claude: Market Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.tavily.com/search",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"query\": \"latest exam pattern changes syllabus updates competition level trends 2025 2026\",\n  \"api_key\": \"YOUR_TAVILY_API_KEY_HERE\",\n  \"search_depth\": \"basic\",\n  \"max_results\": 5\n}",
+        "options": {}
+      },
+      "id": "tavily_search",
+      "name": "6. Web Search: Exam Updates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Step 3: Faculty Video Links",
+        "formDescription": "Paste one or more YouTube Shorts links of the faculty member whose style you want to replicate. Separate multiple links with commas.",
+        "defineForm": "fields",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Faculty Video URLs",
+              "fieldType": "textarea",
+              "placeholder": "https://www.youtube.com/shorts/abc123, https://www.youtube.com/shorts/def456",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "form_faculty",
+      "name": "7. Faculty Video Links",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        1750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const { execSync } = require('child_process');\nconst urls = $json['Faculty Video URLs'].split(',').map(u => u.trim()).filter(u => u.length > 0);\nconst transcripts = [];\nfor (const url of urls) {\n  try {\n    const result = execSync(`/Users/guest1/Documents/Script\\\\ Creator/venv/bin/python \"/Users/guest1/Documents/Script Creator/yt_shorts_extractor.py\" \"${url}\"`).toString();\n    const parsed = JSON.parse(result);\n    if (parsed.transcript) transcripts.push(parsed.transcript);\n  } catch(e) {\n    transcripts.push(`[Error extracting: ${url}]`);\n  }\n}\nreturn [{ json: { faculty_transcripts: transcripts.join('\\n---\\n'), faculty_url_count: urls.length } }];"
+      },
+      "id": "extract_faculty",
+      "name": "8. Extract Faculty Transcripts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const faculty_transcripts = $json.faculty_transcripts;\n\nconst body = {\n  model: 'claude-sonnet-4-20250514',\n  max_tokens: 2048,\n  system: \"You are an expert linguist and behavioral mimicry AI. Analyze these transcripts and create a 'Faculty Persona Profile'. Extract: 1. Tone & Style: Are they formal, casual, intense, calming, authoritative, or empathetic? 2. Vocabulary & Rhythm: Note specific recurring phrases, sentence lengths, pacing, and rhetorical questions they use. 3. Authority Positioning: How do they establish dominance and trust with the students? 4. Transition Mechanics: Analyze exactly how they shift from teaching a core concept into giving advice or making a recommendation. Provide a detailed 1-page style guide that another AI can use to perfectly mimic this teacher.\",\n  messages: [{\n    role: 'user',\n    content: `FACULTY TEACHING TRANSCRIPTS:\\n${faculty_transcripts}`\n  }]\n};\n\nreturn [{ json: { requestBody: JSON.stringify(body), faculty_transcripts } }];"
+      },
+      "id": "prep_persona",
+      "name": "9a. Prep Faculty Persona",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestBody }}",
+        "options": {}
+      },
+      "id": "claude_persona",
+      "name": "9b. Claude: Faculty Persona",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        2500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "formTitle": "Step 4: Book Details",
+        "formDescription": "Enter the details of the book you want to promote. This info will be used to create specific, authentic promotion scripts.",
+        "defineForm": "fields",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Book Title",
+              "fieldType": "text",
+              "placeholder": "e.g. SBI PO Complete Guide 2026",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Author Name",
+              "fieldType": "text",
+              "placeholder": "e.g. Rakesh Yadav",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Target Exam",
+              "fieldType": "text",
+              "placeholder": "e.g. SBI PO, IBPS Clerk, SSC CGL",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Key Topics / Chapters",
+              "fieldType": "textarea",
+              "placeholder": "e.g. Quantitative Aptitude, Reasoning, English, Previous Year Papers, Mock Tests, Syllabus-wise coverage",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Unique Selling Points",
+              "fieldType": "textarea",
+              "placeholder": "e.g. Latest pattern, 5000+ practice questions, solved papers from 2020-2025, tips from toppers",
+              "requiredField": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "form_book_details",
+      "name": "10. Book Details",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 1,
+      "position": [
+        2750,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const market_analysis = $('5b. Claude: Market Analysis').first().json.content[0].text;\nconst exam_updates = JSON.stringify($('6. Web Search: Exam Updates').first().json.results || {});\nconst faculty_persona = $('9b. Claude: Faculty Persona').first().json.content[0].text;\n\n// Book details from the form\nconst bookTitle = $json['Book Title'];\nconst authorName = $json['Author Name'];\nconst targetExam = $json['Target Exam'];\nconst keyTopics = $json['Key Topics / Chapters'];\nconst usp = $json['Unique Selling Points'] || 'Not specified';\n\nconst book_details = `Book Title: ${bookTitle}\\nAuthor: ${authorName}\\nTarget Exam: ${targetExam}\\nKey Topics/Chapters: ${keyTopics}\\nUnique Selling Points: ${usp}`;\n\nconst body = {\n  model: 'claude-sonnet-4-20250514',\n  max_tokens: 4096,\n  system: `You are an expert scriptwriter communicating exactly as the faculty member profiled below. Your task is to write 3 distinct book promotion scripts.\\n\\nREQUIREMENTS:\\n- Write 3 distinct variations of a short video script (1-2 minutes spoken each).\\n- Variation 1: Direct but deeply empathetic.\\n- Variation 2: Story/Anecdote-driven (focused on a hypothetical but relatable student scenario).\\n- Variation 3: Analytical and pattern-focused (appealing to logic and exam strategy).\\n\\nCRITICAL RULES:\\n1. You MUST write in the EXACT tone, rhythm, and vocabulary of the Faculty Persona Profile.\\n2. You MUST incorporate the Real-time Exam Updates organically to prove you are up-to-date and to build urgency.\\n3. You MUST reference specific book details (title, chapters, exam coverage) to make the promotion concrete, specific, and authentic.\\n4. Do NOT use aggressive, salesy language. Position the book softly as an indispensable tool, a natural extension of your teaching.\\n5. Blend innate authority with immense value.`,\n  messages: [{\n    role: 'user',\n    content: `CONTEXT 1 — Market Persuasion Profile:\\n${market_analysis}\\n\\nCONTEXT 2 — Real-Time Exam Updates:\\n${exam_updates}\\n\\nCONTEXT 3 — Faculty Persona Profile:\\n${faculty_persona}\\n\\nCONTEXT 4 — Book Details:\\n${book_details}\\n\\nNow write the 3 script variations. Reference the actual book title, topics, and chapters in your scripts.`\n  }]\n};\n\nreturn [{ json: { requestBody: JSON.stringify(body) } }];"
+      },
+      "id": "prep_scripts",
+      "name": "11a. Prep Script Generation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestBody }}",
+        "options": {}
+      },
+      "id": "claude_scripts",
+      "name": "11b. Claude: Generate 3 Scripts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        3250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const fs = require('fs');\nconst scripts = $json.content[0].text;\nconst outputPath = '/Users/guest1/Documents/Script Creator/generated_scripts.txt';\nfs.writeFileSync(outputPath, scripts, 'utf8');\nreturn [{ json: { scripts, saved_to: outputPath, message: 'Scripts generated and saved successfully!' } }];"
+      },
+      "id": "save_scripts",
+      "name": "12. Save Generated Scripts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## How to Use This Workflow\n1. Click 'Test Workflow' or activate it.\n2. Open the Form URL shown in Node 1.\n3. Paste your exam video links and submit.\n4. The workflow extracts transcripts then shows you a new form for book video links.\n5. After submitting book links, Claude analyzes market patterns and fetches latest exam updates.\n6. Another form appears asking for faculty video links.\n7. After faculty persona is extracted, a book details form appears.\n8. Enter your book info and Claude generates 3 script variations.\n\n## Setup Required\n- Add your **Anthropic API credentials** (Nodes 5b, 9b, 11b)\n- Add your **Tavily API Key** in Node 6's JSON body\n- Start n8n with:\n  `NODE_FUNCTION_ALLOW_BUILTIN=child_process,fs`\n  `NODE_FUNCTION_ALLOW_EXTERNAL=*`",
+        "height": 400,
+        "width": 420
+      },
+      "id": "instructions_note",
+      "name": "Sticky Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "1. Exam Video Links": {
+      "main": [
+        [
+          {
+            "node": "2. Extract Exam Transcripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Extract Exam Transcripts": {
+      "main": [
+        [
+          {
+            "node": "3. Book Video Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Book Video Links": {
+      "main": [
+        [
+          {
+            "node": "4. Extract Book Transcripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Extract Book Transcripts": {
+      "main": [
+        [
+          {
+            "node": "5a. Prep Market Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5a. Prep Market Analysis": {
+      "main": [
+        [
+          {
+            "node": "5b. Claude: Market Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5b. Claude: Market Analysis": {
+      "main": [
+        [
+          {
+            "node": "6. Web Search: Exam Updates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6. Web Search: Exam Updates": {
+      "main": [
+        [
+          {
+            "node": "7. Faculty Video Links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7. Faculty Video Links": {
+      "main": [
+        [
+          {
+            "node": "8. Extract Faculty Transcripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8. Extract Faculty Transcripts": {
+      "main": [
+        [
+          {
+            "node": "9a. Prep Faculty Persona",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9a. Prep Faculty Persona": {
+      "main": [
+        [
+          {
+            "node": "9b. Claude: Faculty Persona",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9b. Claude: Faculty Persona": {
+      "main": [
+        [
+          {
+            "node": "10. Book Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "10. Book Details": {
+      "main": [
+        [
+          {
+            "node": "11a. Prep Script Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11a. Prep Script Generation": {
+      "main": [
+        [
+          {
+            "node": "11b. Claude: Generate 3 Scripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "11b. Claude: Generate 3 Scripts": {
+      "main": [
+        [
+          {
+            "node": "12. Save Generated Scripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
